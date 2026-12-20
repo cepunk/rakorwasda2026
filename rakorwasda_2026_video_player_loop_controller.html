@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rakorwasda 2026 - Video Loop Player</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0b0f19;
+            color: #f8fafc;
+            overflow: hidden;
+        }
+        /* Smooth fade transition for control bar */
+        .control-bar {
+            transition: opacity 0.35s ease, transform 0.35s ease;
+        }
+        .control-bar.hidden-bar {
+            opacity: 0;
+            transform: translateY(20px);
+            pointer-events: none;
+        }
+        /* Custom scrollbar for settings modal */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col relative select-none">
+
+    <!-- Top Status Indicator (Auto hides with controls) -->
+    <div id="topBar" class="control-bar absolute top-0 left-0 right-0 z-30 flex items-center justify-between px-4 sm:px-6 py-3 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+        <div class="flex items-center gap-3">
+            <div id="statusDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]"></div>
+            <div>
+                <h1 class="text-sm sm:text-base font-semibold tracking-wide text-white leading-tight">RAKORWASDA 2026</h1>
+                <p id="statusText" class="text-[11px] sm:text-xs text-slate-300">Mode Putar Aktif • Inspektorat Provinsi NTB</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <!-- Timer Loop Badge -->
+            <div id="loopBadge" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-medium">
+                <i data-lucide="repeat" class="w-3.5 h-3.5"></i>
+                <span id="loopCountdown">Loop: 00s</span>
+            </div>
+            <!-- Toggle Help Button -->
+            <button id="btnHelp" title="Bantuan & Shortcut (?)" class="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white backdrop-blur-md transition border border-white/10">
+                <i data-lucide="keyboard" class="w-4 h-4"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Video Container -->
+    <main class="flex-1 w-full h-full flex items-center justify-center bg-black relative overflow-hidden">
+        <!-- Responsive 16:9 Canva Embed Wrapper -->
+        <div id="videoWrapper" class="w-full h-full flex items-center justify-center transition-opacity duration-500">
+            <div class="relative w-full h-full max-w-full max-h-full flex items-center justify-center">
+                <iframe
+                    id="canvaFrame"
+                    loading="eager"
+                    class="w-full h-full border-0"
+                    src="https://www.canva.com/design/DAHeORipjoQ/DM1DFkML6tYCmK40_GLlvA/watch?embed"
+                    allowfullscreen="allowfullscreen"
+                    allow="fullscreen; autoplay">
+                </iframe>
+            </div>
+        </div>
+
+        <!-- Stopped Overlay (Shown when user presses Stop) -->
+        <div id="stoppedOverlay" class="hidden absolute inset-0 z-20 bg-[#0b0f19]/95 backdrop-blur-md flex flex-col items-center justify-center text-center p-6">
+            <div class="w-20 h-20 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-5 shadow-lg">
+                <i data-lucide="square" class="w-9 h-9 text-red-400 fill-red-400/20"></i>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-bold text-white mb-2">Pemutaran Dihentikan</h2>
+            <p class="text-slate-400 max-w-md text-sm sm:text-base mb-6">
+                Video Rakorwasda 2026 sedang dalam posisi <span class="text-white font-medium">STOP</span>. Tekan tombol di bawah atau tekan <kbd class="px-2 py-0.5 bg-slate-800 border border-slate-600 rounded text-xs text-slate-200 font-mono">Spasi</kbd> untuk melanjutkan pemutaran.
+            </p>
+            <button id="btnResumeOverlay" class="flex items-center gap-2.5 px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold transition shadow-lg shadow-amber-500/25 active:scale-95">
+                <i data-lucide="play" class="w-5 h-5 fill-slate-950"></i>
+                Putar Kembali Video
+            </button>
+        </div>
+
+        <!-- Subtle Toast Notification -->
+        <div id="toast" class="pointer-events-none opacity-0 transition-opacity duration-300 absolute top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-slate-900/90 border border-white/15 text-white text-xs sm:text-sm font-medium shadow-xl backdrop-blur-md flex items-center gap-2">
+            <i data-lucide="info" class="w-4 h-4 text-amber-400"></i>
+            <span id="toastMsg">Pesan</span>
+        </div>
+    </main>
+
+    <!-- Bottom Floating Control Bar -->
+    <footer id="bottomBar" class="control-bar absolute bottom-4 left-1/2 -translate-x-1/2 z-30 w-[94%] max-w-3xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5 rounded-2xl bg-slate-900/85 border border-white/15 shadow-2xl backdrop-blur-xl">
+            
+            <!-- Playback Controls -->
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <!-- Play / Stop Toggle -->
+                <button id="btnTogglePlay" class="flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-semibold transition active:scale-95" title="Shortcut: Space / S">
+                    <i id="iconTogglePlay" data-lucide="square" class="w-4 h-4 fill-white"></i>
+                    <span id="textTogglePlay">Stop</span>
+                </button>
+
+                <!-- Reload / Restart Video -->
+                <button id="btnReload" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-medium transition active:scale-95" title="Putar ulang dari awal (Shortcut: R)">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Ulangi</span>
+                </button>
+            </div>
+
+            <!-- Auto-Loop Reload Timer Controls -->
+            <div class="flex items-center gap-2 bg-black/30 px-2.5 py-1.5 rounded-xl border border-white/10">
+                <label for="loopToggle" class="flex items-center gap-1.5 cursor-pointer text-xs text-slate-200 font-medium">
+                    <input type="checkbox" id="loopToggle" class="accent-amber-500 w-3.5 h-3.5 rounded">
+                    <span>Auto-Loop</span>
+                </label>
+                <div class="flex items-center gap-1">
+                    <input type="number" id="loopSeconds" value="15" min="5" max="3600" class="w-12 px-1.5 py-0.5 text-center text-xs bg-slate-800 border border-slate-600 rounded text-white focus:outline-none focus:border-amber-400" title="Durasi loop dalam detik">
+                    <span class="text-[11px] text-slate-400">dtk</span>
+                </div>
+            </div>
+
+            <!-- Utility Controls -->
+            <div class="flex items-center gap-1.5">
+                <!-- Hide UI Button -->
+                <button id="btnHideUI" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition" title="Sembunyikan tombol (Shortcut: H)">
+                    <i data-lucide="eye-off" class="w-4 h-4"></i>
+                </button>
+
+                <!-- Fullscreen Button -->
+                <button id="btnFullscreen" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-semibold transition active:scale-95" title="Layar Penuh (Shortcut: F)">
+                    <i id="iconFullscreen" data-lucide="maximize" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Fullscreen</span>
+                </button>
+
+                <!-- External Canva Link -->
+                <a href="https://www.canva.com/design/DAHeORipjoQ/DM1DFkML6tYCmK40_GLlvA/watch?utm_content=DAHeORipjoQ&utm_campaign=designshare&utm_medium=embeds&utm_source=link" target="_blank" rel="noopener" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition" title="Buka langsung di Canva">
+                    <i data-lucide="external-link" class="w-4 h-4"></i>
+                </a>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Modal Bantuan & Shortcut Keyboard -->
+    <div id="helpModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-white/15 shadow-2xl overflow-hidden">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-white/10">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="keyboard" class="w-5 h-5 text-amber-400"></i>
+                    <h3 class="font-semibold text-white">Shortcut Keyboard & Info</h3>
+                </div>
+                <button id="btnCloseHelp" class="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-3 text-sm">
+                <div class="flex items-center justify-between py-1.5 border-b border-white/5">
+                    <span class="text-slate-300">Stop / Putar Kembali</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">Space</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-white/5">
+                    <span class="text-slate-300">Paksa Stop</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">S</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-white/5">
+                    <span class="text-slate-300">Ulangi Video (Reload)</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">R</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-white/5">
+                    <span class="text-slate-300">Mode Layar Penuh</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">F</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5 border-b border-white/5">
+                    <span class="text-slate-300">Aktifkan / Matikan Auto-Loop</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">L</kbd>
+                </div>
+                <div class="flex items-center justify-between py-1.5">
+                    <span class="text-slate-300">Sembunyikan / Tampilkan Menu</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">H</kbd>
+                </div>
+
+                <div class="mt-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-200 leading-relaxed">
+                    <strong>Catatan Canva:</strong> Jika video di dalam embed Canva sudah diatur <em>Auto-play & Loop</em> di Canva, cukup biarkan <strong>Auto-Loop</strong> di sini tidak dicentang. Gunakan fitur <strong>Auto-Loop (dtk)</strong> jika Anda ingin sistem memutar ulang embed secara otomatis setiap beberapa detik.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Inisialisasi ikon Lucide
+        lucide.createIcons();
+
+        // Konstanta & Elemen DOM
+        const CANVA_EMBED_URL = "https://www.canva.com/design/DAHeORipjoQ/DM1DFkML6tYCmK40_GLlvA/watch?embed";
+        const canvaFrame = document.getElementById('canvaFrame');
+        const videoWrapper = document.getElementById('videoWrapper');
+        const stoppedOverlay = document.getElementById('stoppedOverlay');
+        const btnTogglePlay = document.getElementById('btnTogglePlay');
+        const iconTogglePlay = document.getElementById('iconTogglePlay');
+        const textTogglePlay = document.getElementById('textTogglePlay');
+        const btnResumeOverlay = document.getElementById('btnResumeOverlay');
+        const btnReload = document.getElementById('btnReload');
+        const btnFullscreen = document.getElementById('btnFullscreen');
+        const iconFullscreen = document.getElementById('iconFullscreen');
+        const btnHideUI = document.getElementById('btnHideUI');
+        const topBar = document.getElementById('topBar');
+        const bottomBar = document.getElementById('bottomBar');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const loopToggle = document.getElementById('loopToggle');
+        const loopSecondsInput = document.getElementById('loopSeconds');
+        const loopBadge = document.getElementById('loopBadge');
+        const loopCountdown = document.getElementById('loopCountdown');
+        const btnHelp = document.getElementById('btnHelp');
+        const btnCloseHelp = document.getElementById('btnCloseHelp');
+        const helpModal = document.getElementById('helpModal');
+        const toast = document.getElementById('toast');
+        const toastMsg = document.getElementById('toastMsg');
+
+        // State Aplikasi
+        let isPlaying = true;
+        let isUIHidden = false;
+        let loopTimer = null;
+        let remainingSeconds = 15;
+        let toastTimeout = null;
+        let idleMouseTimeout = null;
+
+        // Menampilkan notifikasi singkat (Toast)
+        function showToast(message) {
+            toastMsg.textContent = message;
+            toast.classList.remove('opacity-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        // Memuat ulang iframe Canva untuk memutar dari awal
+        function reloadVideo() {
+            if (!isPlaying) {
+                setPlayingState(true);
+            } else {
+                canvaFrame.src = CANVA_EMBED_URL;
+            }
+            resetLoopCountdown();
+            showToast('Video diputar ulang');
+        }
+
+        // Mengatur status Play / Stop
+        function setPlayingState(play) {
+            isPlaying = play;
+
+            if (isPlaying) {
+                // Muat kembali video Canva
+                canvaFrame.src = CANVA_EMBED_URL;
+                stoppedOverlay.classList.add('hidden');
+                videoWrapper.classList.remove('opacity-0');
+
+                // Update tombol menjadi Stop
+                btnTogglePlay.className = "flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-semibold transition active:scale-95";
+                textTogglePlay.textContent = "Stop";
+                btnTogglePlay.innerHTML = `<i data-lucide="square" class="w-4 h-4 fill-white"></i><span>Stop</span>`;
+
+                // Update status header
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]";
+                statusText.textContent = "Mode Putar Aktif • Inspektorat Provinsi NTB";
+
+                if (loopToggle.checked) {
+                    startLoopTimer();
+                }
+                showToast('Pemutaran dilanjutkan');
+            } else {
+                // Kosongkan src untuk benar-benar menghentikan video & audio Canva
+                canvaFrame.src = "about:blank";
+                stoppedOverlay.classList.remove('hidden');
+                videoWrapper.classList.add('opacity-0');
+
+                // Update tombol menjadi Putar
+                btnTogglePlay.className = "flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition active:scale-95";
+                btnTogglePlay.innerHTML = `<i data-lucide="play" class="w-4 h-4 fill-white"></i><span>Putar</span>`;
+
+                // Update status header
+                statusDot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+                statusText.textContent = "Dihentikan • Tekan Spasi untuk memutar";
+
+                stopLoopTimer();
+                showToast('Video dihentikan');
+            }
+            lucide.createIcons();
+        }
+
+        // Toggle Fullscreen
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {
+                    showToast('Browser tidak mengizinkan fullscreen otomatis');
+                });
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        // Sinkronisasi ikon fullscreen
+        document.addEventListener('fullscreenchange', () => {
+            if (document.fullscreenElement) {
+                btnFullscreen.innerHTML = `<i data-lucide="minimize" class="w-4 h-4"></i><span class="hidden sm:inline">Keluar</span>`;
+            } else {
+                btnFullscreen.innerHTML = `<i data-lucide="maximize" class="w-4 h-4"></i><span class="hidden sm:inline">Fullscreen</span>`;
+            }
+            lucide.createIcons();
+        });
+
+        // Toggle Visibilitas Kontrol UI
+        function toggleUI(forceHide = null) {
+            isUIHidden = forceHide !== null ? forceHide : !isUIHidden;
+            if (isUIHidden) {
+                topBar.classList.add('hidden-bar');
+                bottomBar.classList.add('hidden-bar');
+            } else {
+                topBar.classList.remove('hidden-bar');
+                bottomBar.classList.remove('hidden-bar');
+            }
+        }
+
+        // Logika Auto-Loop Timer (Reload Iframe Berkala)
+        function resetLoopCountdown() {
+            const val = parseInt(loopSecondsInput.value, 10);
+            remainingSeconds = (!isNaN(val) && val >= 5) ? val : 15;
+            updateLoopBadge();
+        }
+
+        function updateLoopBadge() {
+            if (loopToggle.checked && isPlaying) {
+                loopBadge.classList.remove('hidden');
+                loopBadge.classList.add('flex');
+                loopCountdown.textContent = `Loop: ${remainingSeconds}s`;
+            } else {
+                loopBadge.classList.add('hidden');
+                loopBadge.classList.remove('flex');
+            }
+        }
+
+        function startLoopTimer() {
+            stopLoopTimer();
+            resetLoopCountdown();
+            loopTimer = setInterval(() => {
+                if (!isPlaying || !loopToggle.checked) return;
+                remainingSeconds--;
+                updateLoopBadge();
+                if (remainingSeconds <= 0) {
+                    canvaFrame.src = CANVA_EMBED_URL;
+                    resetLoopCountdown();
+                }
+            }, 1000);
+        }
+
+        function stopLoopTimer() {
+            if (loopTimer) {
+                clearInterval(loopTimer);
+                loopTimer = null;
+            }
+            updateLoopBadge();
+        }
+
+        // Event Listeners Tombol
+        btnTogglePlay.addEventListener('click', () => setPlayingState(!isPlaying));
+        btnResumeOverlay.addEventListener('click', () => setPlayingState(true));
+        btnReload.addEventListener('click', reloadVideo);
+        btnFullscreen.addEventListener('click', toggleFullscreen);
+        btnHideUI.addEventListener('click', () => {
+            toggleUI(true);
+            showToast('Tekan H atau gerakkan mouse untuk memunculkan menu');
+        });
+
+        loopToggle.addEventListener('change', () => {
+            if (loopToggle.checked) {
+                startLoopTimer();
+                showToast(`Auto-Loop aktif (${loopSecondsInput.value} detik)`);
+            } else {
+                stopLoopTimer();
+                showToast('Auto-Loop dimatikan');
+            }
+        });
+
+        loopSecondsInput.addEventListener('change', () => {
+            resetLoopCountdown();
+        });
+
+        // Modal Help
+        btnHelp.addEventListener('click', () => helpModal.classList.remove('hidden'));
+        btnCloseHelp.addEventListener('click', () => helpModal.classList.add('hidden'));
+        helpModal.addEventListener('click', (e) => {
+            if (e.target === helpModal) helpModal.classList.add('hidden');
+        });
+
+        // Munculkan menu otomatis saat mouse digerakkan
+        document.addEventListener('mousemove', () => {
+            if (isUIHidden) {
+                toggleUI(false);
+            }
+            clearTimeout(idleMouseTimeout);
+            // Auto sembunyikan menu setelah 4 detik diam jika sedang play & modal tertutup
+            if (isPlaying && helpModal.classList.contains('hidden')) {
+                idleMouseTimeout = setTimeout(() => {
+                    toggleUI(true);
+                }, 4000);
+            }
+        });
+
+        // Shortcut Keyboard Global
+        document.addEventListener('keydown', (e) => {
+            // Abaikan shortcut jika user sedang mengetik di input angka durasi
+            if (document.activeElement === loopSecondsInput) return;
+
+            const key = e.key.toLowerCase();
+
+            if (key === ' ') {
+                e.preventDefault();
+                setPlayingState(!isPlaying);
+            } else if (key === 's') {
+                e.preventDefault();
+                if (isPlaying) setPlayingState(false);
+            } else if (key === 'r') {
+                e.preventDefault();
+                reloadVideo();
+            } else if (key === 'f') {
+                e.preventDefault();
+                toggleFullscreen();
+            } else if (key === 'h') {
+                e.preventDefault();
+                toggleUI();
+            } else if (key === 'l') {
+                e.preventDefault();
+                loopToggle.checked = !loopToggle.checked;
+                loopToggle.dispatchEvent(new Event('change'));
+            } else if (key === 'escape') {
+                helpModal.classList.add('hidden');
+            }
+        });
+    </script>
+</body>
+</html>
