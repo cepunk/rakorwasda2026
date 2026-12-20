@@ -70,14 +70,8 @@
         <!-- Responsive 16:9 YouTube Embed Wrapper -->
         <div id="videoWrapper" class="w-full h-full flex items-center justify-center transition-opacity duration-500">
             <div class="relative w-full h-full max-w-full max-h-full flex items-center justify-center">
-                <iframe
-                    id="videoFrame"
-                    class="w-full h-full border-0"
-                    src="https://www.youtube.com/embed/fKqJZ4NKEyA?autoplay=1&mute=1&loop=1&playlist=fKqJZ4NKEyA&controls=1&rel=0&modestbranding=1&playsinline=1"
-                    title="Rakorwasda 2026"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                    allowfullscreen>
-                </iframe>
+                <!-- Target container untuk YouTube IFrame Player API -->
+                <div id="ytPlayer" class="w-full h-full"></div>
             </div>
         </div>
 
@@ -191,12 +185,193 @@
     </div>
 
     <script>
-        // Inisialisasi ikon Lucide
-        lucide.createIcons();
-
         // Konstanta & Elemen DOM
         const YOUTUBE_VIDEO_ID = "fKqJZ4NKEyA";
-        const originParam = window.location.protocol.startsWith('http') ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
-        const YOUTUBE_EMBED_URL = `https://www.youtube.com/embed/${YOUTUBE_VIDEO_ID}?autoplay=1&mute=1&loop=1&playlist=${YOUTUBE_VIDEO_ID}&controls=1&rel=0&modestbranding=1&playsinline=1${originParam}`;
-        const videoFrame = document.getElementById('videoFrame');
-// ... existing code ... -->
+        const videoWrapper = document.getElementById('videoWrapper');
+        const stoppedOverlay = document.getElementById('stoppedOverlay');
+        const btnTogglePlay = document.getElementById('btnTogglePlay');
+        const iconTogglePlay = document.getElementById('iconTogglePlay');
+        const textTogglePlay = document.getElementById('textTogglePlay');
+        const btnResumeOverlay = document.getElementById('btnResumeOverlay');
+        const btnReload = document.getElementById('btnReload');
+        const btnHideUI = document.getElementById('btnHideUI');
+        const btnFullscreen = document.getElementById('btnFullscreen');
+        const btnHelp = document.getElementById('btnHelp');
+        const btnCloseHelp = document.getElementById('btnCloseHelp');
+        const helpModal = document.getElementById('helpModal');
+        const topBar = document.getElementById('topBar');
+        const bottomBar = document.getElementById('bottomBar');
+        const statusDot = document.getElementById('statusDot');
+        const statusText = document.getElementById('statusText');
+        const toast = document.getElementById('toast');
+        const toastMsg = document.getElementById('toastMsg');
+
+        // State Aplikasi
+        let player = null;
+        let isStopped = false;
+        let isUIHidden = false;
+        let loopCheckInterval = null;
+        let toastTimeout = null;
+
+        // Pastikan semua ikon Lucide ter-render sempurna
+        if (window.lucide) {
+            lucide.createIcons();
+        }
+
+        // Fungsi menampilkan notifikasi singkat (Toast)
+        function showToast(message) {
+            toastMsg.textContent = message;
+            toast.classList.remove('opacity-0');
+            toast.classList.add('opacity-100');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        // Muat YouTube IFrame Player API secara dinamis
+        const tag = document.createElement('script');
+        tag.src = "https://www.youtube.com/iframe_api";
+        const firstScriptTag = document.getElementsByTagName('script')[0];
+        firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+        // Dipanggil otomatis oleh YouTube API saat siap
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('ytPlayer', {
+                width: '100%',
+                height: '100%',
+                videoId: YOUTUBE_VIDEO_ID,
+                playerVars: {
+                    autoplay: 1,
+                    mute: 1,
+                    controls: 0,
+                    rel: 0,
+                    modestbranding: 1,
+                    playsinline: 1,
+                    disablekb: 1,
+                    fs: 0,
+                    iv_load_policy: 3
+                },
+                events: {
+                    onReady: onPlayerReady,
+                    onStateChange: onPlayerStateChange
+                }
+            });
+        }
+
+        function onPlayerReady(event) {
+            event.target.mute();
+            event.target.playVideo();
+            startSeamlessLoopMonitor();
+        }
+
+        function onPlayerStateChange(event) {
+            // Jika karena suatu hal video sempat menyentuh ENDED, langsung putar ulang tanpa jeda
+            if (event.data === YT.PlayerState.ENDED && !isStopped) {
+                player.seekTo(0, true);
+                player.playVideo();
+            }
+        }
+
+        // Monitor presisi tinggi: lompat ke detik 0 tepat sebelum video habis (mencegah jeda reload YouTube)
+        function startSeamlessLoopMonitor() {
+            if (loopCheckInterval) clearInterval(loopCheckInterval);
+            loopCheckInterval = setInterval(() => {
+                if (isStopped || !player || typeof player.getCurrentTime !== 'function') return;
+                const duration = player.getDuration();
+                const currentTime = player.getCurrentTime();
+
+                // Jika sisa waktu <= 0.35 detik, langsung seek ke awal secara mulus
+                if (duration > 1 && currentTime >= duration - 0.35) {
+                    player.seekTo(0, true);
+                }
+            }, 80);
+        }
+
+        // Fungsi Toggle Stop / Play
+        function setStopped(stopState) {
+            isStopped = stopState;
+            if (isStopped) {
+                if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
+                stoppedOverlay.classList.remove('hidden');
+                statusDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]';
+                statusText.textContent = 'Pemutaran Dihentikan • Inspektorat Provinsi NTB';
+                btnTogglePlay.className = 'flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold transition active:scale-95';
+                textTogglePlay.textContent = 'Putar';
+                iconTogglePlay.setAttribute('data-lucide', 'play');
+                showToast('Video dihentikan (Tekan Spasi untuk putar)');
+            } else {
+                stoppedOverlay.classList.add('hidden');
+                if (player && typeof player.playVideo === 'function') player.playVideo();
+                statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]';
+                statusText.textContent = 'Mode Putar Aktif • Inspektorat Provinsi NTB';
+                btnTogglePlay.className = 'flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-semibold transition active:scale-95';
+                textTogglePlay.textContent = 'Stop';
+                iconTogglePlay.setAttribute('data-lucide', 'square');
+                showToast('Video dilanjutkan (Seamless Loop)');
+            }
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function reloadVideo() {
+            if (player && typeof player.seekTo === 'function') {
+                setStopped(false);
+                player.seekTo(0, true);
+                player.playVideo();
+                showToast('Video diulang dari awal');
+            }
+        }
+
+        function toggleHideUI() {
+            isUIHidden = !isUIHidden;
+            topBar.classList.toggle('hidden-bar', isUIHidden);
+            bottomBar.classList.toggle('hidden-bar', isUIHidden);
+            showToast(isUIHidden ? 'Menu disembunyikan (Tekan H untuk tampilkan)' : 'Menu ditampilkan');
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {
+                    showToast('Fullscreen tidak didukung browser ini');
+                });
+            } else {
+                document.exitFullscreen();
+            }
+        }
+
+        // Event Listeners Tombol
+        btnTogglePlay.addEventListener('click', () => setStopped(!isStopped));
+        btnResumeOverlay.addEventListener('click', () => setStopped(false));
+        btnReload.addEventListener('click', reloadVideo);
+        btnHideUI.addEventListener('click', toggleHideUI);
+        btnFullscreen.addEventListener('click', toggleFullscreen);
+        btnHelp.addEventListener('click', () => helpModal.classList.remove('hidden'));
+        btnCloseHelp.addEventListener('click', () => helpModal.classList.add('hidden'));
+        helpModal.addEventListener('click', (e) => {
+            if (e.target === helpModal) helpModal.classList.add('hidden');
+        });
+
+        // Shortcut Keyboard
+        document.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            const key = e.key.toLowerCase();
+
+            if (e.code === 'Space') {
+                e.preventDefault();
+                setStopped(!isStopped);
+            } else if (key === 's') {
+                setStopped(true);
+            } else if (key === 'r') {
+                reloadVideo();
+            } else if (key === 'f') {
+                toggleFullscreen();
+            } else if (key === 'h') {
+                toggleHideUI();
+            } else if (key === 'escape') {
+                helpModal.classList.add('hidden');
+            }
+        });
+    </script>
+</body>
+</html>
