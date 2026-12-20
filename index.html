@@ -122,6 +122,21 @@
                 <span class="text-xs text-emerald-300 font-medium">Auto-Loop Aktif</span>
             </div>
 
+            <!-- Music Controls (Background Audio) -->
+            <div class="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1.5 rounded-xl border border-white/10">
+                <button id="btnToggleMusic" class="p-1 rounded-lg hover:bg-white/10 text-amber-400 transition" title="Putar/Mute Musik Latar (Shortcut: M)">
+                    <i id="iconMusic" data-lucide="volume-x" class="w-4 h-4"></i>
+                </button>
+                <select id="musicSelect" class="bg-transparent text-xs text-slate-200 focus:outline-none cursor-pointer max-w-[110px]" title="Pilih Musik Latar">
+                    <option value="none" class="bg-slate-900">Tanpa Musik</option>
+                    <option value="musik1.mp3" class="bg-slate-900">Musik 1 (Flow)</option>
+                    <option value="musik2.mp3" class="bg-slate-900">Musik 2 (Flow)</option>
+                    <option value="local" class="bg-slate-900">+ File Lokal...</option>
+                </select>
+                <input type="file" id="localAudioInput" accept="audio/*" class="hidden">
+                <input type="range" id="musicVolume" min="0" max="1" step="0.05" value="0.6" class="w-14 accent-amber-500 cursor-pointer hidden sm:block" title="Volume Musik">
+            </div>
+
             <!-- Utility Controls -->
             <div class="flex items-center gap-1.5">
                 <!-- Hide UI Button -->
@@ -176,6 +191,10 @@
                     <span class="text-slate-300">Sembunyikan / Tampilkan Menu</span>
                     <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">H</kbd>
                 </div>
+                <div class="flex items-center justify-between py-1.5 border-t border-white/5 mt-1 pt-2.5">
+                    <span class="text-slate-300">Putar / Mute Musik Latar</span>
+                    <kbd class="px-2 py-1 rounded bg-slate-800 border border-slate-600 text-xs font-mono text-amber-300">M</kbd>
+                </div>
 
                 <div class="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-200 leading-relaxed">
                     <strong>YouTube Seamless Loop:</strong> Video diputar otomatis tanpa suara (<em>mute</em> agar tidak diblokir browser) dan akan berputar terus menerus tanpa henti sampai Anda menekan <strong>Stop</strong> atau <kbd class="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded text-[11px] font-mono">Spasi</kbd>.
@@ -183,6 +202,9 @@
             </div>
         </div>
     </div>
+
+    <!-- Elemen Audio Tersembunyi untuk Musik Latar (Seamless Loop) -->
+    <audio id="bgMusic" loop preload="auto"></audio>
 
     <script>
         // Konstanta & Elemen DOM
@@ -206,10 +228,19 @@
         const toast = document.getElementById('toast');
         const toastMsg = document.getElementById('toastMsg');
 
+        // Elemen Kontrol Musik
+        const bgMusic = document.getElementById('bgMusic');
+        const btnToggleMusic = document.getElementById('btnToggleMusic');
+        const iconMusic = document.getElementById('iconMusic');
+        const musicSelect = document.getElementById('musicSelect');
+        const localAudioInput = document.getElementById('localAudioInput');
+        const musicVolume = document.getElementById('musicVolume');
+
         // State Aplikasi
         let player = null;
         let isStopped = false;
         let isUIHidden = false;
+        let isMusicPlaying = false;
         let loopCheckInterval = null;
         let toastTimeout = null;
 
@@ -294,6 +325,7 @@
             isStopped = stopState;
             if (isStopped) {
                 if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
+                if (!bgMusic.paused) bgMusic.pause();
                 stoppedOverlay.classList.remove('hidden');
                 statusDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 shadow-[0_0_8px_#ef4444]';
                 statusText.textContent = 'Pemutaran Dihentikan • Inspektorat Provinsi NTB';
@@ -304,6 +336,7 @@
             } else {
                 stoppedOverlay.classList.add('hidden');
                 if (player && typeof player.playVideo === 'function') player.playVideo();
+                if (isMusicPlaying && bgMusic.src) bgMusic.play().catch(() => {});
                 statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]';
                 statusText.textContent = 'Mode Putar Aktif • Inspektorat Provinsi NTB';
                 btnTogglePlay.className = 'flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs sm:text-sm font-semibold transition active:scale-95';
@@ -352,9 +385,84 @@
             if (e.target === helpModal) helpModal.classList.add('hidden');
         });
 
+        // Kontrol Musik Latar
+        function updateMusicIcon() {
+            iconMusic.setAttribute('data-lucide', isMusicPlaying ? 'volume-2' : 'volume-x');
+            if (window.lucide) lucide.createIcons();
+        }
+
+        function toggleMusic() {
+            if (musicSelect.value === 'none') {
+                showToast('Pilih lagu terlebih dahulu');
+                return;
+            }
+            if (isMusicPlaying) {
+                bgMusic.pause();
+                isMusicPlaying = false;
+                showToast('Musik latar dimatikan (Mute)');
+            } else {
+                bgMusic.volume = parseFloat(musicVolume.value);
+                bgMusic.play().then(() => {
+                    isMusicPlaying = true;
+                    showToast('Musik latar diputar (Loop)');
+                    updateMusicIcon();
+                }).catch(() => {
+                    showToast('Gagal memutar. Pastikan file MP3 tersedia.');
+                });
+            }
+            updateMusicIcon();
+        }
+
+        musicSelect.addEventListener('change', (e) => {
+            const val = e.target.value;
+            if (val === 'none') {
+                bgMusic.pause();
+                bgMusic.removeAttribute('src');
+                isMusicPlaying = false;
+                updateMusicIcon();
+                showToast('Musik dinonaktifkan');
+            } else if (val === 'local') {
+                localAudioInput.click();
+            } else {
+                bgMusic.src = val;
+                bgMusic.volume = parseFloat(musicVolume.value);
+                bgMusic.play().then(() => {
+                    isMusicPlaying = true;
+                    updateMusicIcon();
+                    showToast(`Memutar ${val} (Loop)`);
+                }).catch(() => {
+                    showToast(`File "${val}" belum ada di folder web`);
+                    isMusicPlaying = false;
+                    updateMusicIcon();
+                });
+            }
+        });
+
+        localAudioInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) {
+                musicSelect.value = 'none';
+                return;
+            }
+            const objectUrl = URL.createObjectURL(file);
+            bgMusic.src = objectUrl;
+            bgMusic.volume = parseFloat(musicVolume.value);
+            bgMusic.play().then(() => {
+                isMusicPlaying = true;
+                updateMusicIcon();
+                showToast(`Memutar: ${file.name}`);
+            });
+        });
+
+        musicVolume.addEventListener('input', (e) => {
+            bgMusic.volume = parseFloat(e.target.value);
+        });
+
+        btnToggleMusic.addEventListener('click', toggleMusic);
+
         // Shortcut Keyboard
         document.addEventListener('keydown', (e) => {
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
             const key = e.key.toLowerCase();
 
             if (e.code === 'Space') {
@@ -368,6 +476,8 @@
                 toggleFullscreen();
             } else if (key === 'h') {
                 toggleHideUI();
+            } else if (key === 'm') {
+                toggleMusic();
             } else if (key === 'escape') {
                 helpModal.classList.add('hidden');
             }
